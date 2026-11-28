@@ -13,3 +13,6 @@ backend/__pycache__
 
 # Docker
 *.log
+
+# Local Git worktrees
+/.worktrees/
