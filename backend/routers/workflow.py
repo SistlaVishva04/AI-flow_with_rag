@@ -1,15 +1,11 @@
 from fastapi import APIRouter, UploadFile, File, Depends
-import uuid
 import fitz
 
 from models.workflow_models import WorkflowRequest
 from services.orchestrator import run_workflow
 from utils.chunker import chunk_text
-from services.vector_service import store_chunks
+from services.document_service import create_document, delete_document
 from services.workflow_service import save_workflow, list_workflows, get_workflow
-
-from db.database import SessionLocal
-from db.models import Document
 
 from dependencies import get_current_user_id
 
@@ -18,7 +14,7 @@ router = APIRouter()
 # ---------------- EXECUTE WORKFLOW ----------------
 @router.post("/execute")
 def execute_workflow(req: WorkflowRequest, user_id: str = Depends(get_current_user_id)):
-    return run_workflow(req.nodes, req.edges, req.query)
+    return run_workflow(req.nodes, req.edges, req.query, user_id)
 
 
 # ---------------- UPLOAD PDF ----------------
@@ -27,33 +23,22 @@ async def upload_pdf(
     file: UploadFile = File(...),
     user_id: str = Depends(get_current_user_id)
 ):
-    file_id = str(uuid.uuid4())
-
     content = await file.read()
-    pdf = fitz.open(stream=content, filetype="pdf")
-
-    text = ""
-    for page in pdf:
-        text += page.get_text()
-
+    with fitz.open(stream=content, filetype="pdf") as pdf:
+        text = "".join(page.get_text() for page in pdf)
     chunks = chunk_text(text, 500, 50)
-    store_chunks(file_id, chunks)
-
-    # Save metadata
-    db = SessionLocal()
-    doc = Document(
-        id=file_id,
-        filename=file.filename
-    )
-    db.add(doc)
-    db.commit()
-    db.close()
+    file_id = create_document(file.filename, user_id, chunks)
 
     return {
         "fileId": file_id,
         "fileName": file.filename,
         "chunksStored": len(chunks)
     }
+
+
+@router.delete("/documents/{file_id}", status_code=204)
+def delete_document_api(file_id: str, user_id: str = Depends(get_current_user_id)):
+    delete_document(file_id, user_id)
 
 
 # ---------------- SAVE WORKFLOW ----------------

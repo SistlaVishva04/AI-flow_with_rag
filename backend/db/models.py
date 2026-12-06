@@ -1,12 +1,15 @@
 from sqlalchemy import Column, String, Text, DateTime
 from datetime import datetime
 from db.database import Base
-from sqlalchemy import ForeignKey
+from sqlalchemy import CheckConstraint, ForeignKey
 class Document(Base):
     __tablename__ = "documents"
+    __table_args__ = (CheckConstraint("state IN ('legacy', 'pending', 'ready', 'deleting')",
+                                      name="documents_state_check"),)
 
     id = Column(String, primary_key=True, index=True)
     user_id = Column(String, index=True)
+    state = Column(String, nullable=False, server_default="legacy")
     filename = Column(String)
     created_at = Column(DateTime, default=datetime.utcnow)
 
