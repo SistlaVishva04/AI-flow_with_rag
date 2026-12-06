@@ -1,5 +1,7 @@
-from fastapi import APIRouter, UploadFile, File, Depends
-import fitz
+from fastapi import APIRouter, Depends, Request
+from starlette.concurrency import run_in_threadpool
+
+from services.pdf_upload import read_pdf, upload_slot
 
 from models.workflow_models import WorkflowRequest
 from services.orchestrator import run_workflow
@@ -18,20 +20,22 @@ def execute_workflow(req: WorkflowRequest, user_id: str = Depends(get_current_us
 
 
 # ---------------- UPLOAD PDF ----------------
-@router.post("/upload")
+@router.post("/upload", openapi_extra={"requestBody": {"required": True, "content": {
+    "multipart/form-data": {"schema": {"type": "object", "required": ["file"],
+                                      "properties": {"file": {"type": "string", "format": "binary"}}}}
+}}})
 async def upload_pdf(
-    file: UploadFile = File(...),
+    request: Request,
     user_id: str = Depends(get_current_user_id)
 ):
-    content = await file.read()
-    with fitz.open(stream=content, filetype="pdf") as pdf:
-        text = "".join(page.get_text() for page in pdf)
-    chunks = chunk_text(text, 500, 50)
-    file_id = create_document(file.filename, user_id, chunks)
+    with upload_slot():
+        filename, text = await read_pdf(request)
+        chunks = chunk_text(text, 500, 50)
+        file_id = await run_in_threadpool(create_document, filename, user_id, chunks)
 
     return {
         "fileId": file_id,
-        "fileName": file.filename,
+        "fileName": filename,
         "chunksStored": len(chunks)
     }
 

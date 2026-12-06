@@ -33,7 +33,8 @@ class DocumentTests(unittest.TestCase):
             from routers.workflow import router
             from db.models import Base, Document
             from services import vector_service
-            from services import document_service
+            from services import document_service, pdf_upload
+        cls.pdf_upload = pdf_upload
         cls.documents = document_service
         cls.vector = vector_service
         cls.Document = Document
@@ -74,6 +75,91 @@ class DocumentTests(unittest.TestCase):
                  for key, kind in (("kb", "knowledgeBase"), ("out", "output"))]
         return self.api.post("/workflow/execute", json={"nodes": nodes, "edges": [
             {"id": "edge", "source": "kb", "target": "out"}], "query": "hello"})
+
+    def assert_empty_stores(self):
+        self.assertEqual(self.collection.count(), 0)
+        with self.sessions() as db:
+            self.assertEqual(db.query(self.Document).count(), 0)
+
+    def test_invalid_pdf_inputs_never_reach_storage(self):
+        for data, mime, expected in [
+            (b"", "application/pdf", 422),
+            (b"plain text", "application/pdf", 415),
+            (b"%PDF-1.7\n", "text/plain", 415),
+            (b"%PDF-1.7\n", "application/pdf", 422),
+        ]:
+            with self.subTest(mime=mime, expected=expected):
+                response = self.api.post("/workflow/upload", files={"file": ("x.pdf", data, mime)})
+                self.assertEqual(response.status_code, expected)
+                self.assert_empty_stores()
+
+    def test_page_limit_precedes_storage(self):
+        with fitz.open() as pdf:
+            for _ in range(101):
+                pdf.new_page()
+            content = pdf.tobytes()
+        response = self.api.post("/workflow/upload", files={"file": ("x.pdf", content, "application/pdf")})
+        self.assertEqual(response.status_code, 413)
+        self.assert_empty_stores()
+
+    def test_oversized_pdf_within_multipart_allowance(self):
+        content = b"%" * (10 * 1024 * 1024 + 1)
+        response = self.api.post("/workflow/upload", files={"file": ("x.pdf", content, "application/pdf")})
+        self.assertEqual(response.status_code, 413)
+        self.assert_empty_stores()
+
+    def test_parser_crash_has_safe_response_and_no_records(self):
+        import subprocess
+        from unittest.mock import patch
+        with patch.object(subprocess, "run", return_value=subprocess.CompletedProcess([], 17)):
+            response = self.upload()
+        self.assertEqual(response.status_code, 500)
+        self.assertEqual(response.json(), {"detail": "PDF processing failed"})
+        self.assert_empty_stores()
+
+    def test_stream_limit_stops_reading_and_closes_partial_spool(self):
+        import asyncio
+        from tempfile import SpooledTemporaryFile
+        from starlette.requests import Request
+        from fastapi import HTTPException
+
+        header = b'--unit\r\nContent-Disposition: form-data; name="file"; filename="x.pdf"\r\n\r\n'
+        # Supply the body in separate ASGI messages without a Content-Length header.
+        chunks = iter([header + b"%PDF-", b"x" * 32])
+        async def receive():
+            return {"type": "http.request", "body": next(chunks), "more_body": True}
+
+        request = Request({"type": "http", "headers": [
+            (b"content-type", b"multipart/form-data; boundary=unit")
+        ]}, receive)
+        spool = SpooledTemporaryFile()
+        self.addCleanup(spool.close)
+        with patch.object(self.pdf_upload, "MAX_BODY_BYTES", len(header) + 8), patch(
+            "starlette.formparsers.SpooledTemporaryFile", return_value=spool
+        ), self.assertRaises(HTTPException) as error:
+            asyncio.run(self.pdf_upload.read_pdf(request))
+        self.assertEqual(error.exception.status_code, 413)
+        self.assertTrue(spool.closed)
+        self.assert_empty_stores()
+
+    def test_parser_timeout_cleans_temporary_output(self):
+        import subprocess
+        destinations = []
+        def timeout(args, **kwargs):
+            destinations.append(Path(args[-1]))
+            destinations[-1].write_text("partial")
+            raise subprocess.TimeoutExpired(args, kwargs["timeout"])
+
+        with patch.object(subprocess, "run", side_effect=timeout):
+            response = self.upload()
+        self.assertEqual(response.status_code, 413)
+        self.assertFalse(destinations[0].parent.exists())
+        self.assert_empty_stores()
+
+    def test_busy_upload_returns_before_storage(self):
+        with self.pdf_upload.upload_slot(), self.pdf_upload.upload_slot():
+            self.assertEqual(self.upload().status_code, 503)
+        self.assert_empty_stores()
 
     def test_owner_lifecycle_and_foreign_access(self):
         upload = self.upload()
