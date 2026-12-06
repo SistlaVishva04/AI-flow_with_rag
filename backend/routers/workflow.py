@@ -11,13 +11,13 @@ from services.workflow_service import save_workflow, list_workflows, get_workflo
 from db.database import SessionLocal
 from db.models import Document
 
-from dependencies import get_current_user
+from dependencies import get_current_user_id
 
 router = APIRouter()
 
 # ---------------- EXECUTE WORKFLOW ----------------
 @router.post("/execute")
-def execute_workflow(req: WorkflowRequest, user=Depends(get_current_user)):
+def execute_workflow(req: WorkflowRequest, user_id: str = Depends(get_current_user_id)):
     return run_workflow(req.nodes, req.edges, req.query)
 
 
@@ -25,7 +25,7 @@ def execute_workflow(req: WorkflowRequest, user=Depends(get_current_user)):
 @router.post("/upload")
 async def upload_pdf(
     file: UploadFile = File(...),
-    user=Depends(get_current_user)
+    user_id: str = Depends(get_current_user_id)
 ):
     file_id = str(uuid.uuid4())
 
@@ -58,9 +58,9 @@ async def upload_pdf(
 
 # ---------------- SAVE WORKFLOW ----------------
 @router.post("/save")
-def save_workflow_api(payload: dict, user=Depends(get_current_user)):
+def save_workflow_api(payload: dict, user_id: str = Depends(get_current_user_id)):
     return save_workflow(
-        user.id,        # 👈 Supabase user id
+        user_id,
         payload["name"],
         payload["data"]
     )
@@ -68,11 +68,11 @@ def save_workflow_api(payload: dict, user=Depends(get_current_user)):
 
 # ---------------- LIST WORKFLOWS ----------------
 @router.get("/list")
-def list_workflow_api(user=Depends(get_current_user)):
-    return list_workflows(user.id)
+def list_workflow_api(user_id: str = Depends(get_current_user_id)):
+    return list_workflows(user_id)
 
 
 # ---------------- GET WORKFLOW ----------------
 @router.get("/{wf_id}")
-def get_workflow_api(wf_id: str, user=Depends(get_current_user)):
-    return get_workflow(user.id, wf_id)
+def get_workflow_api(wf_id: str, user_id: str = Depends(get_current_user_id)):
+    return get_workflow(user_id, wf_id)
