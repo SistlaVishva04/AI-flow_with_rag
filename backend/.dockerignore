@@ -1,0 +1,59 @@
+# Secrets and local configuration
+.env
+.env.*
+*.pem
+*.key
+*.p12
+*.pfx
+
+# Version control
+.git/
+
+# Python environments and caches
+venv/
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Local data and generated artifacts
+chroma_db/
+*.db
+*.sqlite
+*.sqlite3
+*.log
+.coverage
+htmlcov/
+
+# Development-only files
+tests/
+
+# Private and generated inputs at any depth, including mounted development trees
+**/.env
+**/.env.*
+**/.npmrc
+**/.netrc
+**/.git
+**/.ssh
+**/.aws
+**/.gnupg
+**/.docker
+**/.vscode
+**/.idea
+**/*.pem
+**/*.key
+**/*.p12
+**/*.pfx
+**/*.db
+**/*.db-*
+**/*.sqlite*
+**/chroma_db
+**/pgdata
+**/venv
+**/.venv
+**/__pycache__
+**/node_modules
+**/dist
+**/*.log
