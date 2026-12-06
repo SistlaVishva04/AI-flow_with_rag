@@ -1,0 +1,47 @@
+# Local configuration
+.env
+.env.*
+
+# Version control
+.git/
+
+# Dependencies, caches, and generated assets
+node_modules/
+dist/
+.vite/
+coverage/
+*.log
+
+# Local certificates and keys
+*.pem
+*.key
+*.p12
+*.pfx
+
+# Private and generated inputs at any depth, including mounted development trees
+**/.env
+**/.env.*
+**/.npmrc
+**/.netrc
+**/.git
+**/.ssh
+**/.aws
+**/.gnupg
+**/.docker
+**/.vscode
+**/.idea
+**/*.pem
+**/*.key
+**/*.p12
+**/*.pfx
+**/*.db
+**/*.db-*
+**/*.sqlite*
+**/chroma_db
+**/pgdata
+**/venv
+**/.venv
+**/__pycache__
+**/node_modules
+**/dist
+**/*.log
