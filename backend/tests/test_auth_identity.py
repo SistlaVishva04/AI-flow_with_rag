@@ -76,6 +76,20 @@ class IdentityTests(unittest.TestCase):
         self.assertEqual([row["id"] for row in history.json()], [response.json()["id"]])
         self.assertEqual(self.api.get(f"/chat/{workflow_id}", headers=self.other).json(), [])
 
+    def test_chat_save_requires_workflow_ownership(self):
+        workflow = self.api.post("/workflow/save", headers=self.owner,
+                                 json={"name": "Owned workflow", "data": {}})
+        self.assertEqual(workflow.status_code, 200)
+        for workflow_id in (workflow.json()["id"], "missing-workflow"):
+            with self.subTest(workflow_id=workflow_id):
+                response = self.api.post("/chat/save", headers=self.other, json={
+                    "workflow_id": workflow_id, "query": "hello", "answer": "hi",
+                })
+                self.assertEqual(response.status_code, 404)
+                self.assertEqual(response.json(), {"detail": "Workflow not found"})
+                with self.chat_service.SessionLocal() as db:
+                    self.assertEqual(db.query(self.chat_service.ChatLog).count(), 0)
+
     def test_missing_or_malformed_authorization_is_rejected_locally(self):
         for header in (None, "Basic dummy", "Bearer", "Bearer ", "Bearer one two"):
             with self.subTest(header=header):
